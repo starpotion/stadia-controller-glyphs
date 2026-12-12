@@ -233,55 +233,121 @@ function setPageSwap(on) {
 // them lets us hand React the Stadia drawing instead of the generic one.
 let outlineSwapOn = false;
 let outlineHooked = false;
+const hookedRuntimes = new WeakSet();
+const genericOutlines = new Set();   // every copy of Steam's GenericGamepadFrontOutline seen so far
+let StadiaOutline = null;
+const flowStores = [];   // Steam's controller store(s) holding the test screen's button state
+function buttonState() {
+    for (const store of flowStores) {
+        const st = store.ControllerSupportFlowState;
+        if (st) {
+            return st;
+        }
+    }
+    return null;
+}
 
+// webpack's require function for Steam's interface bundle, taken by pushing an
+// empty chunk with a runtime callback onto webpackChunksteamui.
+let cachedRequire;
+function webpackRequire() {
+    if (cachedRequire) return cachedRequire;
+    try {
+        const chunks = window.webpackChunksteamui;
+        if (!chunks || typeof chunks.push !== "function") return undefined;
+        chunks.push([[Symbol("stadia-glyphs")], {}, (r) => { cachedRequire = r; }]);
+    } catch (_) { /* not available */ }
+    return cachedRequire;
+}
+
+// Steam can load more than one copy of its interface modules (each window
+// that loads its own bundle gets its own jsx runtime and icons module), and
+// some only after start-up. So this is called again from tick() and hooks
+// every copy it hasn't hooked yet.
 function hookControllerOutline() {
-    if (outlineHooked) return true;
     if (typeof api.findModule !== "function") {
-        log("Test-screen picture: Millennium has no findModule, skipped");
+        if (verbose) log("Test-screen picture: Millennium has no findModule, skipped");
         return false;
     }
-    let runtime, icons;
+    const runtimes = [];
     try {
         // Module getters can throw while a module is still loading, so each test is guarded.
-        const safe = (test) => (m) => { try { return !!m && test(m); } catch (_) { return false; } };
-        runtime = api.findModule(safe((m) => typeof m.jsx === "function" && typeof m.jsxs === "function" && "Fragment" in m));
-        icons = api.findModule(safe((m) => typeof m.GenericGamepadFrontOutline === "function" &&
-            typeof m.XboxOneControllerFrontOutline === "function"));
+        // The filter always returns false so the search visits every module.
+        api.findModule((m) => {
+            try {
+                if (!m) return false;
+                if (typeof m.jsx === "function" && typeof m.jsxs === "function" && "Fragment" in m) runtimes.push(m);
+                if (typeof m.GenericGamepadFrontOutline === "function" && typeof m.XboxOneControllerFrontOutline === "function") {
+                    genericOutlines.add(m.GenericGamepadFrontOutline);
+                }
+            } catch (_) { /* module still loading */ }
+            return false;
+        });
     } catch (err) {
         log(`Test-screen picture: search failed (${err})`);
         return false;
     }
-    if (verbose || (runtime && icons)) {
-        log(`Test-screen picture: jsx runtime ${runtime ? "found" : "NOT found"}, generic outline ${icons ? "found" : "NOT found"}`);
+    // Also ask webpack directly. Steam's modules get their imports from webpack's
+    // own require, and Millennium's search may hand back other objects.
+    const req = webpackRequire();
+    if (req && req.m) {
+        for (const id of Object.keys(req.m)) {
+            let src = "";
+            try { src = Function.prototype.toString.call(req.m[id]); } catch (_) { continue; }
+            const isIcons = src.includes("GenericGamepadFrontOutline:");
+            const isRuntime = src.length < 20000 && src.includes("jsxs") && src.includes("Fragment");
+            const isFlowStore = src.includes("ControllerDeviceSupportStateCallback");
+            if (!isIcons && !isRuntime && !isFlowStore) continue;
+            let m;
+            try { m = req(id); } catch (_) { continue; }
+            try {
+                if (m && typeof m.jsx === "function" && typeof m.jsxs === "function" && "Fragment" in m && !runtimes.includes(m)) runtimes.push(m);
+                if (m && typeof m.GenericGamepadFrontOutline === "function") genericOutlines.add(m.GenericGamepadFrontOutline);
+                if (isFlowStore && m) {
+                    for (const key of Object.keys(m)) {
+                        const v = m[key];
+                        if (v && typeof v === "object" && "ControllerSupportFlowState" in v && !flowStores.includes(v)) flowStores.push(v);
+                    }
+                }
+            } catch (_) { /* module still loading */ }
+        }
     }
-    if (!runtime || !icons) return false;
-    if (runtime.jsx.__stadiaWrapped) { outlineHooked = true; return true; }
-
-    const generic = icons.GenericGamepadFrontOutline;
-    const origJsx = runtime.jsx, origJsxs = runtime.jsxs;
-    const StadiaOutline = makeStadiaOutline(origJsx);
-    const pick = (type) => (outlineSwapOn && type === generic ? StadiaOutline : type);
-    const jsx = function (type, props, key) { return origJsx(pick(type), props, key); };
-    const jsxs = function (type, props, key) { return origJsxs(pick(type), props, key); };
-    jsx.__stadiaWrapped = jsxs.__stadiaWrapped = true;
-    try {
-        runtime.jsx = jsx;
-        runtime.jsxs = jsxs;
-    } catch (err) {
-        log(`Test-screen picture: could not hook (${err})`);
-        return false;
+    if (!runtimes.length || !genericOutlines.size) {
+        if (verbose) log(`Test-screen picture: jsx runtime ${runtimes.length ? "found" : "NOT found"}, generic outline ${genericOutlines.size ? "found" : "NOT found"}`);
+        return outlineHooked;
     }
-    if (runtime.jsx !== jsx) {
-        log("Test-screen picture: could not hook (jsx is read-only)");
-        return false;
+    const pick = (type) => (outlineSwapOn && genericOutlines.has(type) ? StadiaOutline : type);
+    let added = 0;
+    for (const runtime of runtimes) {
+        if (hookedRuntimes.has(runtime) || runtime.jsx.__stadiaWrapped) { hookedRuntimes.add(runtime); continue; }
+        const origJsx = runtime.jsx, origJsxs = runtime.jsxs;
+        if (!StadiaOutline) StadiaOutline = makeStadiaOutline(origJsx, buttonState);
+        const jsx = function (type, props, key) { return origJsx(pick(type), props, key); };
+        const jsxs = function (type, props, key) { return origJsxs(pick(type), props, key); };
+        jsx.__stadiaWrapped = jsxs.__stadiaWrapped = true;
+        try {
+            runtime.jsx = jsx;
+            runtime.jsxs = jsxs;
+        } catch (err) {
+            log(`Test-screen picture: could not hook a jsx runtime (${err})`);
+            continue;
+        }
+        if (runtime.jsx !== jsx) { log("Test-screen picture: could not hook a jsx runtime (read-only)"); continue; }
+        hookedRuntimes.add(runtime);
+        added++;
     }
-    outlineHooked = true;
-    return true;
+    if (added) {
+        outlineHooked = true;
+        log(`Test-screen picture: hooked ${added} more jsx runtime(s); ${genericOutlines.size} generic outline(s) known`);
+    }
+    return outlineHooked;
 }
 
 let activeKey = null;
+let tickCount = 0;
 function tick() {
     watchNewWindows();
+    if (++tickCount % 3 === 0) hookControllerOutline(); // pick up copies loaded later
     const c = activeController();
     const stadia = isStadia(c);
     const key = stadia ? `stadia:${c.eControllerType}` : "other";

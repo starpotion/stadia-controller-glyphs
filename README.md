@@ -12,13 +12,13 @@ A [Millennium](https://steambrew.app/) plugin that gives the Stadia controller t
 | Xbox 360 Back / Start | Stadia Options (⋯) / Menu (☰) |
 | Capture | Stadia Capture |
 | Xbox logo (guide button, e.g. Big Picture's "MENU" hint) | Stadia logo |
-| Generic gamepad picture on **Settings → Controller → Test Device Inputs** | Stadia controller picture |
+| Generic gamepad picture on **Settings → Controller → Test Device Inputs** | Stadia controller picture, with every button, stick and trigger highlighting live, Assistant included |
 
-> **Status:** runs in Steam (client build of November 2026, Millennium v3.6.2). Its log confirms it finds Steam's code, swaps the 15 icons and hooks the test-screen picture. It also passes an offline test against a stand-in for Steam's code.
+> **Status:** works in Steam (client build of December 2026, Millennium v3.7.0): the icons, the guide-button logo and the test-screen picture, including live highlights for every button and the Assistant button. It also passes an offline test against a stand-in for Steam's code.
 
 ## Requirements
 
-- Windows Steam with [Millennium](https://steambrew.app/) (built against Millennium v3.6.2)
+- Windows Steam with [Millennium](https://steambrew.app/) (built against Millennium v3.6.2, works on v3.7.0)
 - A Stadia controller switched to Bluetooth mode (or plugged in over USB). Steam identifies it by its USB ID `18d1:9400`.
 
 ## Install
@@ -35,7 +35,7 @@ The plugin's log is at `Steam\millennium\logs\stadia-glyphs_log.log`.
 - **Steam's interface only.** Games that draw their own button prompts still show whatever they show.
 - **Tied to Steam's current interface code** (checked November 2026). If a Steam update changes how icons are looked up, the plugin does nothing and says so in its log.
 - The binding screen ("Select a gamepad command") keeps Steam's generic gamepad picture, as it does for every controller.
-- No icon for the Assistant button, and the Assistant button doesn't light up on the test screen.
+- No button icon for the Assistant button in prompts: Steam has no input slot for it (it reports it as an extra button, "M1").
 
 ## How it works
 

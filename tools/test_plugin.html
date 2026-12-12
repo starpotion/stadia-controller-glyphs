@@ -48,6 +48,10 @@ runtime.jsx = runtime.jsxs = (type, props, key) => ({ type, props: props || {}, 
 function GenericGamepadFrontOutline() { return runtime.jsx("svg", { id: "generic" }); }
 const icons = { GenericGamepadFrontOutline, XboxOneControllerFrontOutline: () => null };
 const modulesList = [{ foo: 1 }, navStore, runtime, icons];
+const runtime2 = { Fragment: Symbol("fragment2") };
+runtime2.jsx = runtime2.jsxs = (type, props, key) => ({ type, props: props || {}, key });
+function GenericGamepadFrontOutline2() { return runtime2.jsx("svg", { id: "generic2" }); }
+const icons2 = { GenericGamepadFrontOutline: GenericGamepadFrontOutline2, XboxOneControllerFrontOutline: () => null };
 const outlineFor = () => runtime.jsx(GenericGamepadFrontOutline, { highlightSouth: true, leftJoystickX: 0.5 });
 const json = (tree) => JSON.stringify(tree, (k, v) => (typeof v === "function" ? undefined : v));
 
@@ -84,14 +88,18 @@ setTimeout(() => {
   check("guide icons back to Xbox logo after switching to Xbox", srcOf("footer") === LOGO && srcOf("late") === LOGO);
   check("test-screen picture back to generic after switching to Xbox", outlineFor().type === GenericGamepadFrontOutline);
   navStore.MostRecentlyActiveController = stadia;         // and back to Stadia
+  // A second copy of the interface modules, loaded after start-up (as Steam does for some windows).
+  modulesList.push(runtime2, icons2);
 }, 4000);
 setTimeout(() => {
   check("swapped again after switching back to Stadia", path(30, SRC.face, INP.a).endsWith("stadia_button_a.svg"));
   check("guide icon swapped again after switching back", srcOf("footer").endsWith("/stadia_button_logo.svg"));
   check("test-screen picture Stadia again after switching back", outlineFor().type?.name === "StadiaControllerFrontOutline");
+  check("late-loaded second copy: test-screen picture -> Stadia outline",
+        runtime2.jsx(GenericGamepadFrontOutline2, { highlightSouth: true }).type?.name === "StadiaControllerFrontOutline");
   check("backend Log calls received", backendCalls.length > 0 && backendCalls.every(c => c[0] === "stadia-glyphs" && c[1] === "Log"));
   say("--- plugin log ---"); backendCalls.forEach(c => say(String(c[2]?.message)));
   document.title = "DONE";
-}, 5500);
+}, 8000);
 </script>
 <script src="../.millennium/Dist/index.js"></script>

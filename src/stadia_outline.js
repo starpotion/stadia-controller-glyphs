@@ -21,10 +21,12 @@
 // into Steam's frame, and press highlights added (D-pad arms, filled bumpers,
 // trigger and stick-direction arrows, moving stick caps).
 //
-// makeStadiaOutline(jsx) returns a React function component; jsx is React's
-// jsx(type, props, key) function.
+// makeStadiaOutline(jsx, getButtonState) returns a React function component;
+// jsx is React's jsx(type, props, key) function. getButtonState() returns the
+// test screen's live button state (or null); it is read for the Assistant
+// button, which Steam doesn't pass to the picture.
 
-function makeStadiaOutline(jsx) {
+function makeStadiaOutline(jsx, getButtonState) {
     const HIGHLIGHT = "#4897d2";           // Steam's GenericGamepadHighlight fill
     const EMPTY = "rgba(0,0,0,0)";         // Steam's GenericGamepadEmpty fill (still clickable)
 
@@ -112,6 +114,9 @@ function makeStadiaOutline(jsx) {
             ...svgProps
         } = props;
         const h = clickHandlers ?? {};
+        let state = null;
+        try { state = getButtonState ? getButtonState() : null; } catch (_) { /* no state */ }
+        const highlightAssistant = !!state?.bMisc1;
 
         const dpadArm = (angle, on, onClick) => jsx("path", {
             d: DPAD_ARM, transform: `rotate(${angle} ${DPAD[0]} ${DPAD[1]})`, onClick, fill: fillOf(on),
@@ -144,8 +149,9 @@ function makeStadiaOutline(jsx) {
             icon(OPTIONS_ICON, "optionsIcon"),
             jsx("path", { d: MENU_PILL, onClick: h.onClickStart, fill: fillOf(highlightStart), ...line(4) }, "menu"),
             icon(MENU_ICON, "menuIcon"),
-            // Assistant (Steam has no highlight for it) and Capture
-            jsx("circle", { cx: ASSISTANT.cx, cy: ASSISTANT.cy, r: ASSISTANT.r, fill: EMPTY, ...line(4) }, "assistant"),
+            // Assistant (Steam reports it as extra button 1, "M1", but doesn't pass it
+            // to the picture, so it is read from the button state) and Capture
+            jsx("circle", { cx: ASSISTANT.cx, cy: ASSISTANT.cy, r: ASSISTANT.r, fill: fillOf(highlightAssistant), ...line(4) }, "assistant"),
             icon(ASSISTANT_ICON, "assistantIcon"),
             jsx("circle", {
                 cx: CAPTURE.cx, cy: CAPTURE.cy, r: CAPTURE.r, onClick: h.onClickAncilliary, fill: fillOf(highlightCapture), ...line(4),
