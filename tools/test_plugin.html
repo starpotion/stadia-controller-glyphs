@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>stadia-glyphs offline test</title>
+<pre id="out"></pre>
+<script>
+// ---- Fake Steam + Millennium, shaped like what sp.js and Millennium v3.6.2 provide ----
+const out = [];
+const say = (s) => { out.push(s); document.getElementById("out").textContent = out.join("\n"); };
+const backendCalls = [];
+
+// Glyph table: same shape as Steam's (module 39696). Type 30 = generic, 31 = Xbox 360.
+const SRC = { face: 1, shoulder: 2, ltrig: 3, rtrig: 4, lstick: 5 };
+const INP = { a: 10, b: 11, x: 12, y: 13, lb: 20, rb: 21, start: 22, select: 23, click: 30, soft: 31 };
+const mk = (eSource, eInput, file) => ({ eSource, eInput, strPath: "/steaminputglyphs/" + file });
+const table = {
+  30: [mk(SRC.face, INP.a, "shared_color_button_a.svg"), mk(SRC.face, INP.b, "shared_color_button_b.svg"),
+       mk(SRC.shoulder, INP.lb, "xbox_lb.svg"), mk(SRC.shoulder, INP.start, "xbox360_button_start.svg"),
+       mk(SRC.ltrig, INP.click, "xbox_lt.svg"), mk(SRC.ltrig, INP.soft, "xbox_lt_soft.svg"),
+       mk(SRC.lstick, INP.click, "shared_lstick_click.svg"), mk(SRC.lstick, 99, "shared_lstick.svg")],
+  31: [mk(SRC.face, INP.a, "shared_color_button_a.svg"), mk(SRC.shoulder, INP.lb, "xbox_lb.svg")],
+};
+// Same parameter order and matching rule as Steam's lookup function I(x,g,C,P,D)
+function I(x, g, C, P, D) { let z = C ?? 4, S = P ?? 0, b = g; return table[z]?.find(m => (m?.eControllerStyle == null || m?.eControllerStyle == S) && m?.eInput == b && m?.eSource == x && (!D || m.bKnockout == D)); }
+
+const stadia = { strName: "Google Stadia Controller", eControllerType: 30, unVendorID: 0x18d1, unProductID: 0x9400 };
+const xbox = { strName: "Xbox 360 Controller", eControllerType: 31, unVendorID: 0x045e, unProductID: 0x028e };
+const navStore = { MostRecentlyActiveController: stadia };
+const controllerStore = { GetControllers: () => [stadia, xbox], GetControllerTypeString: () => "x" };
+const exportsList = [{ foo: 1 }, () => 1, I, navStore, controllerStore];
+
+// Steam windows: this test page stands in for Big Picture's window.
+window.g_PopupManager = { GetPopups: () => [{ window }].values() };
+const LOGO = "https://steamloopback.host/steaminputglyphs/xbox_button_logo.svg";
+const footer = document.createElement("img"); footer.id = "footer"; footer.setAttribute("src", LOGO);
+document.body.appendChild(footer);
+setTimeout(() => {          // an icon Steam renders after the plugin started
+  const late = document.createElement("img"); late.id = "late"; late.setAttribute("src", LOGO);
+  document.body.appendChild(late);
+}, 1800);
+const srcOf = (id) => document.getElementById(id).getAttribute("src");
+
+window.MainWindowBrowserManager = { m_browser: { on() {} } };
+window.MILLENNIUM_BACKEND_IPC = { postMessage: async () => ({ returnValue: undefined }) };
+window.Millennium = { callServerMethod: async (plugin, method, args) => { backendCalls.push([plugin, method, args]); return "ok"; } };
+// React's jsx runtime module and Steam's icon module (test-screen controller pictures).
+const runtime = { Fragment: Symbol("fragment") };
+runtime.jsx = runtime.jsxs = (type, props, key) => ({ type, props: props || {}, key });
+function GenericGamepadFrontOutline() { return runtime.jsx("svg", { id: "generic" }); }
+const icons = { GenericGamepadFrontOutline, XboxOneControllerFrontOutline: () => null };
+const modulesList = [{ foo: 1 }, navStore, runtime, icons];
+const outlineFor = () => runtime.jsx(GenericGamepadFrontOutline, { highlightSouth: true, leftJoystickX: 0.5 });
+const json = (tree) => JSON.stringify(tree, (k, v) => (typeof v === "function" ? undefined : v));
+
+window.MILLENNIUM_API = {
+  callable: (fn, name) => (args) => fn(name, args),
+  findModuleExport: (filter) => exportsList.find((e) => { try { return filter(e); } catch { return false; } }),
+  findModule: (filter) => modulesList.find((m) => { try { return filter(m); } catch { return false; } }),
+};
+
+const path = (type, s, i) => I(s, i, type, undefined, false).strPath;
+function check(label, cond) { say((cond ? "PASS " : "FAIL ") + label); }
+
+setTimeout(() => {
+  check("generic A -> stadia_button_a", path(30, SRC.face, INP.a).endsWith("stadia_button_a.svg"));
+  check("generic LB -> stadia_l1", path(30, SRC.shoulder, INP.lb).endsWith("stadia_l1.svg"));
+  check("generic Start -> stadia_menu", path(30, SRC.shoulder, INP.start).endsWith("stadia_menu.svg"));
+  check("generic LT soft -> stadia_l2_soft", path(30, SRC.ltrig, INP.soft).endsWith("stadia_l2_soft.svg"));
+  check("generic L3 -> stadia_l3", path(30, SRC.lstick, INP.click).endsWith("stadia_l3.svg"));
+  check("generic stick (no Stadia art) unchanged", path(30, SRC.lstick, 99).endsWith("shared_lstick.svg"));
+  check("Xbox 360 A untouched while Stadia active", path(31, SRC.face, INP.a).endsWith("shared_color_button_a.svg"));
+  check("Xbox 360 LB untouched while Stadia active", path(31, SRC.shoulder, INP.lb).endsWith("xbox_lb.svg"));
+  check("guide icon already on page -> stadia_button_logo", srcOf("footer") === "https://steamloopback.host/steaminputglyphs/stadia_button_logo.svg");
+  check("guide icon added later -> stadia_button_logo", srcOf("late").endsWith("/steaminputglyphs/stadia_button_logo.svg"));
+  const el = outlineFor();
+  check("test-screen picture -> Stadia outline", el.type?.name === "StadiaControllerFrontOutline");
+  let tree = null; try { tree = el.type(el.props); } catch (err) { say("render error: " + err); }
+  check("Stadia outline renders an svg with A highlighted", tree?.type === "svg" && tree.props.viewBox === "0 0 1040 713" && json(tree).includes("#4897d2"));
+  check("other elements pass through the jsx hook", runtime.jsx("div", { a: 1 }, "k").type === "div" && runtime.jsxs("div", {}, "k").key === "k");
+  navStore.MostRecentlyActiveController = xbox;           // user picks up the Xbox pad
+}, 2500);
+setTimeout(() => {
+  check("generic A restored after switching to Xbox", path(30, SRC.face, INP.a).endsWith("shared_color_button_a.svg"));
+  check("generic LB restored after switching to Xbox", path(30, SRC.shoulder, INP.lb).endsWith("xbox_lb.svg"));
+  check("guide icons back to Xbox logo after switching to Xbox", srcOf("footer") === LOGO && srcOf("late") === LOGO);
+  check("test-screen picture back to generic after switching to Xbox", outlineFor().type === GenericGamepadFrontOutline);
+  navStore.MostRecentlyActiveController = stadia;         // and back to Stadia
+}, 4000);
+setTimeout(() => {
+  check("swapped again after switching back to Stadia", path(30, SRC.face, INP.a).endsWith("stadia_button_a.svg"));
+  check("guide icon swapped again after switching back", srcOf("footer").endsWith("/stadia_button_logo.svg"));
+  check("test-screen picture Stadia again after switching back", outlineFor().type?.name === "StadiaControllerFrontOutline");
+  check("backend Log calls received", backendCalls.length > 0 && backendCalls.every(c => c[0] === "stadia-glyphs" && c[1] === "Log"));
+  say("--- plugin log ---"); backendCalls.forEach(c => say(String(c[2]?.message)));
+  document.title = "DONE";
+}, 5500);
+</script>
+<script src="../.millennium/Dist/index.js"></script>

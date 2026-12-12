@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor clutter
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
+
+# Runtime files Millennium or Steam may create next to the plugin
+*.log
+
+# Note: .millennium/Dist/index.js is the built frontend and IS committed,
+# so the plugin can be installed without building.

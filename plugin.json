@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/SteamClientHomebrew/Millennium/main/src/sys/plugin-schema.json",
+  "name": "stadia-glyphs",
+  "common_name": "Stadia Controller Glyphs",
+  "description": "Shows Stadia button icons in Steam's interface while a Stadia controller is the active controller. Other controllers keep their normal icons.",
+  "author": "Rain",
+  "version": "1.0.0",
+  "useBackend": true,
+  "backendType": "lua"
+}
